@@ -143,6 +143,8 @@ protected:
         virtual ~FileSystemImpl() {}
 
     private:
+        bool _initialized = false;
+
         static int _countBlock(void* p, lfs_block_t) { *(uint32_t*)p += 1; return 0; }
         static uint32_t _totalBytes()  { return _qspi_lfs_cfg.block_count * _qspi_lfs_cfg.block_size; }
         static uint32_t _usedBytes()   {
@@ -152,6 +154,7 @@ protected:
         }
 
         virtual bool format() override {
+            if (!_initialized) return false;
             return QSPIFlashFS.format();
         }
 
@@ -159,19 +162,19 @@ protected:
             printf("[ustore] Initializing QSPIFlashFileSystem\n");
 
             // nRF52840 SPIM3 and QSPI share the HF clock domain. The SX126x
-            // radio driver uses NRF_SPIM3; with it enabled, QSPI's ACTIVATE
-            // never fires READY and begin() hangs in the status spin loop
-            // until the bootloader's WDT resets the chip (~9 s after boot).
-            // Disable SPIM3 around begin() — the radio is idle at this point
-            // (configured but not transmitting), so re-enabling it is safe.
+            // radio driver uses NRF_SPIM3; disable it around begin() to prevent
+            // bus contention during QSPI ACTIVATE.
             uint32_t spim3_enable_saved = NRF_SPIM3->ENABLE;
             NRF_SPIM3->ENABLE = 0;
 
-            // Bootloader leaves QSPI activated; ACTIVATE on an already-active
-            // peripheral never fires READY, causing nrfx_qspi_init to spin forever.
-            NRF_QSPI->TASKS_DEACTIVATE = 1;
-            delayMicroseconds(200);
-            NRF_QSPI->ENABLE = 0;
+            // nrfx_qspi_init() returns NRFX_ERROR_INVALID_STATE if its internal
+            // state machine is not UNINITIALIZED (e.g. the DFU bootloader left
+            // it initialized). Direct register writes (ENABLE=0) bypass that
+            // state machine, so nrfx_qspi_init would still fail. Call
+            // _qspi_transport.end() (→ nrfx_qspi_uninit()) to properly reset
+            // m_cb.state. NRFX_ASSERT is a no-op in this BSP build, so the call
+            // is safe regardless of the current driver state.
+            _qspi_transport.end();
 
             bool flash_ok = _qspi_flash.begin();
 
@@ -198,6 +201,7 @@ protected:
                 }
             }
 
+            _initialized = true;
             printf("[ustore] QSPI LittleFS mounted: %lu KB total\n",
                    (unsigned long)(_totalBytes() / 1024));
             return true;
@@ -205,6 +209,7 @@ protected:
 
         virtual microStore::File open(const char* path, microStore::File::Mode mode,
                                       const bool create = false) override {
+            if (!_initialized) return {};
             int pmode;
             switch (mode) {
                 case microStore::File::ModeRead:
@@ -233,13 +238,13 @@ protected:
             return microStore::File(new FileImpl(file));
         }
 
-        virtual bool exists(const char* path)  override { return QSPIFlashFS.exists(path); }
-        virtual bool remove(const char* path)  override { return QSPIFlashFS.remove(path); }
-        virtual bool rename(const char* f, const char* t) override { return QSPIFlashFS.rename(f, t); }
-        virtual bool mkdir(const char* path)   override { return QSPIFlashFS.mkdir(path); }
-        virtual bool rmdir(const char* path)   override { return QSPIFlashFS.rmdir_r(path); }
+        virtual bool exists(const char* path)  override { if (!_initialized) return false; return QSPIFlashFS.exists(path); }
+        virtual bool remove(const char* path)  override { if (!_initialized) return false; return QSPIFlashFS.remove(path); }
+        virtual bool rename(const char* f, const char* t) override { if (!_initialized) return false; return QSPIFlashFS.rename(f, t); }
+        virtual bool mkdir(const char* path)   override { if (!_initialized) return false; return QSPIFlashFS.mkdir(path); }
+        virtual bool rmdir(const char* path)   override { if (!_initialized) return false; return QSPIFlashFS.rmdir_r(path); }
 
-        virtual bool isDirectory(const char* path) override {
+        virtual bool isDirectory(const char* path) override { if (!_initialized) return false;
             Adafruit_LittleFS_Namespace::File file(QSPIFlashFS);
             if (file.open(path, FILE_O_READ)) {
                 bool is_dir = file.isDirectory();
@@ -252,6 +257,7 @@ protected:
         virtual std::list<std::string> listDirectory(const char* path,
                                                      Callbacks::DirectoryListing callback = nullptr) override {
             std::list<std::string> files;
+            if (!_initialized) return files;
             Adafruit_LittleFS_Namespace::File root = QSPIFlashFS.open(path);
             if (!root) return files;
             Adafruit_LittleFS_Namespace::File file = root.openNextFile();
@@ -268,8 +274,9 @@ protected:
             return files;
         }
 
-        virtual size_t storageSize()      override { return _totalBytes(); }
+        virtual size_t storageSize()      override { if (!_initialized) return 0; return _totalBytes(); }
         virtual size_t storageAvailable() override {
+            if (!_initialized) return 0;
             uint32_t total = _totalBytes();
             uint32_t used  = _usedBytes();
             return (total > used) ? (total - used) : 0;
