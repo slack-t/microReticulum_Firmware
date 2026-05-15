@@ -161,25 +161,12 @@ protected:
         virtual bool init() override {
             printf("[ustore] Initializing QSPIFlashFileSystem\n");
 
-            // nRF52840 SPIM3 and QSPI share the HF clock domain. The SX126x
-            // radio driver uses NRF_SPIM3; disable it around begin() to prevent
-            // bus contention during QSPI ACTIVATE.
-            uint32_t spim3_enable_saved = NRF_SPIM3->ENABLE;
-            NRF_SPIM3->ENABLE = 0;
-
-            // nrfx_qspi_init() returns NRFX_ERROR_INVALID_STATE if its internal
-            // state machine is not UNINITIALIZED (e.g. the DFU bootloader left
-            // it initialized). Direct register writes (ENABLE=0) bypass that
-            // state machine, so nrfx_qspi_init would still fail. Call
-            // _qspi_transport.end() (→ nrfx_qspi_uninit()) to properly reset
-            // m_cb.state. NRFX_ASSERT is a no-op in this BSP build, so the call
-            // is safe regardless of the current driver state.
-            _qspi_transport.end();
-
-            bool flash_ok = _qspi_flash.begin();
-
-            // Restore SPIM3 so the radio can resume SPI transactions.
-            NRF_SPIM3->ENABLE = spim3_enable_saved;
+            // EXTERNAL_FLASH_DEVICES (= P25Q16H) is defined in the board's
+            // variant.h, but that macro is not visible when Adafruit_SPIFlash
+            // compiles its possible_devices[] table as a separate library TU.
+            // Pass the device struct explicitly so findDevice() always matches.
+            static const SPIFlash_Device_t p25q16h_dev = P25Q16H;
+            bool flash_ok = _qspi_flash.begin(&p25q16h_dev, 1);
 
             if (!flash_ok) {
                 printf("[ustore] QSPI flash begin() failed!\n");
