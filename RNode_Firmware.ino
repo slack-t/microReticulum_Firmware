@@ -248,9 +248,14 @@ RNS::Interface lora_interface(RNS::Type::NONE);
       microStore::FileSystem filesystem{microStore::Adapters::PosixFileSystem()};
     #endif
   #elif MCU_VARIANT == MCU_NRF52
-    #include <microStore/Adapters/InternalFSFileSystem.h>
-    #include <microStore/Adapters/FlashFSFileSystem.h>
-    microStore::FileSystem filesystem;
+    #if defined(USTORE_USE_QSPIFLASHFS)
+      #include "QSPIFlashFileSystem.h"
+      microStore::FileSystem filesystem{microStore::Adapters::QSPIFlashFileSystem()};
+    #else
+      #include <microStore/Adapters/InternalFSFileSystem.h>
+      #include <microStore/Adapters/FlashFSFileSystem.h>
+      microStore::FileSystem filesystem;
+    #endif
   #else
     #include <microStore/Adapters/PosixFileSystem.h>
     microStore::FileSystem filesystem{microStore::Adapters::PosixFileSystem()};
@@ -600,7 +605,7 @@ void setup() {
   try {
     // CBA Init filesystem
     HEAD("Initializing filesystem...", RNS::LOG_TRACE);
-#if MCU_VARIANT == MCU_NRF52
+#if MCU_VARIANT == MCU_NRF52 && !defined(USTORE_USE_QSPIFLASHFS)
     // First attempt to initialize RAK15001 flash
     TRACE("Looking for RAK15001 flash...");
     static const SPIFlash_Device_t device_rak15001 = RAK15001;

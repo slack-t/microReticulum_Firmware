@@ -55,6 +55,11 @@ def patch_internalfs_for_xiao(env):
     if variant not in _XIAO_VARIANTS:
         return
 
+    build_flags = " ".join(env.get("BUILD_FLAGS", []))
+    if "-DUSE_FLASHFS" in build_flags:
+        print("--- [xiao_internalfs] USE_FLASHFS set; skipping InternalFS patch")
+        return
+
     pkg_dir = env.PioPlatform().get_package_dir("framework-arduinoadafruitnrf52")
     if not pkg_dir:
         print("--- [xiao_internalfs] WARNING: framework-arduinoadafruitnrf52 not found; skipping InternalFS patch")
