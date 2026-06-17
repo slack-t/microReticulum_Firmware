@@ -220,11 +220,23 @@ New firmware release procedure:
 
   6. Upload all files (except README.md and esptool) to github release
 
+## Web Console
+
+
+To minify web console:
+```
+npx html-minifier-terser --collapse-whitespace --remove-comments --minify-js true --minify-css true index.html -o index.min.html
+```
+
+## WebSocket Server
+
+NOTE: To access a node on the LAN, Chrome [Local Network Access Checks](chrome://flags/#local-network-access-check) must be temporarily disabled.
+
 ## Roadmap
 
-- [ ] Extend KISS interface to support config/control of the integrated microReticulum stack
-- [ ] Add interface for easy customization of firmware
-- [ ] Option 2: use XIAO nRF52840 onboard 2 MB QSPI flash for even larger RNS persistence (path table, announce cache)
+- [x] Extend KISS interface to support config/control of the integrated microReticulum stack
+- [x] Add interface for easy customization of firmware
+- [x] Use XIAO nRF52840 onboard 2 MB QSPI flash for larger RNS persistence (path table, announce cache)
 - [x] Enlarge XIAO nRF52840 InternalFS from 28 KB to 128 KB via pre-build BSP patcher; raise path table cap to 100 entries
 - [x] Add power management and sleep states to extend battery runtime (XIAO nRF52840: PERFORMANCE / BALANCED / LOW_POWER modes)
 - [x] Add build targets for NRF52 boards

@@ -15,3 +15,8 @@ CLAUDE.md
 AGENTS.md
 .claude/
 implementation.md
+rnoded.conf
+eeprom
+state/*
+docker/workspace/*
+!docker/workspace/build

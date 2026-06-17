@@ -158,7 +158,7 @@ protected:
             return QSPIFlashFS.format();
         }
 
-        virtual bool init() override {
+        virtual bool init(bool reformatOnFail = true) override {
             printf("[ustore] Initializing QSPIFlashFileSystem\n");
 
             // EXTERNAL_FLASH_DEVICES (= P25Q16H) is defined in the board's
