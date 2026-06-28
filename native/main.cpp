@@ -1,4 +1,4 @@
-// Copyright (C) 2026, microReticulum_Firmware contributors
+// Copyright (C) 2026, Chad Attermann
 //
 // Portduino owns `main()` (see cores/portduino/main.cpp in the framework).
 // It defines `portduinoSetup()` as a weak symbol; overriding it here lets
@@ -24,6 +24,7 @@
 
 #include <Arduino.h>  // brings in `extern HardwareSPI SPI;` declaration
 
+#include <argp.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -72,6 +73,48 @@ extern uint8_t current_modem;
 extern uint8_t op_mode;
 #define FIRMWARE_MODE_TNC 0x12   // mirrors MODE_TNC in Config.h
 
+// Command-line --config / -c argument storage. Populated by argp before
+// portduinoSetup() runs; consumed there when choosing the config path.
+// Precedence: --config flag > $MR_CONFIG env > default "rnoded.conf".
+namespace {
+    struct NativeArgs {
+        const char* config_path = nullptr;
+    };
+    NativeArgs g_native_args;
+
+    struct argp_option native_options[] = {
+        {"config", 'c', "PATH", 0, "Path to rnoded.conf (overrides $MR_CONFIG)", 0},
+        {nullptr, 0, nullptr, 0, nullptr, 0}
+    };
+
+    error_t native_parse_opt(int key, char* arg, struct argp_state* state) {
+        auto* args = static_cast<NativeArgs*>(state->input);
+        switch (key) {
+        case 'c':
+            args->config_path = arg;
+            return 0;
+        case ARGP_KEY_ARG:
+            return 0;
+        default:
+            return ARGP_ERR_UNKNOWN;
+        }
+    }
+
+    struct argp native_argp = {
+        native_options, native_parse_opt, nullptr, nullptr, nullptr, nullptr, nullptr
+    };
+}
+
+// Portduino calls this before argp_parse, so it's the right place to
+// register our child argp via portduinoAddArguments(). Overrides the
+// weak default in framework-portduino/cores/portduino/main.cpp.
+void portduinoCustomInit() {
+    static struct argp_child child = {
+        &native_argp, 0, "microReticulum daemon options", 1
+    };
+    portduinoAddArguments(child, &g_native_args);
+}
+
 // Portduino calls this before invoking the Arduino sketch's setup().
 // The symbol replaces Portduino's weak default (which has C++ linkage,
 // no extern "C") — match its signature exactly so the linker picks ours.
@@ -89,9 +132,17 @@ void portduinoSetup() {
         }
     }
 
-    // 1) Load config from the default path (or a path supplied via env var).
-    const char* cfg_env = std::getenv("MR_CONFIG");
-    std::string cfg_path = cfg_env ? cfg_env : "rnoded.conf";
+    // 1) Load config. Precedence: --config CLI flag > $MR_CONFIG env >
+    //    default "rnoded.conf". The CLI flag is parsed by argp before
+    //    portduinoSetup() runs (registered via portduinoCustomInit()).
+    std::string cfg_path;
+    if (g_native_args.config_path && *g_native_args.config_path) {
+        cfg_path = g_native_args.config_path;
+    } else if (const char* cfg_env = std::getenv("MR_CONFIG"); cfg_env && *cfg_env) {
+        cfg_path = cfg_env;
+    } else {
+        cfg_path = "rnoded.conf";
+    }
     native_config::load(cfg_path);
 
     // 2) Optional --data-dir style override via env var.
